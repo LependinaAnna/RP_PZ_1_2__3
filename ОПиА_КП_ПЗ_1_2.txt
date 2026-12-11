@@ -1,0 +1,406 @@
+#define _CRT_SECURE_NO_DEPRECATE
+#define _USE_MATH_DEFINES
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include <locale.h>
+#include <time.h>
+
+#define M_PI 3.14159265358979323846
+#define MAX_POINTS 1000
+#define SCREENW 60
+#define SCREENH 40
+
+struct point
+{
+    double x;
+    double y;
+};
+typedef struct point Point;
+typedef double (*TFun)(double);
+double Y(double x);
+double V(double x);
+int intervals_type(char left_g, char right_g);
+int tabulate_interval(TFun f, double xn, double xk, double h, int type, Point arr[], int max_size);
+int tabulate_fixed_n(TFun f, double xmin, double dx, int n, Point arr[], int max_size);
+int tabulate_random(TFun f, double xmin, double xmax, int n, Point arr[], int max_size);
+void prepare_plot_screen(double x0, double x1, TFun f, char screen[SCREENW][SCREENH], int *has_valid);
+
+int main() 
+{
+    setlocale(LC_ALL, "RUS");
+    srand((unsigned int)time(NULL));
+
+    int func_choice, action_choice, interval_type, n, sub_choice;
+    double x, xn, xk, h;
+    char left_g, right_g, func_name;
+    Point results[MAX_POINTS];
+    TFun current_func = NULL;
+    while (1)
+    {
+        puts("\n       4*cos(П*x)*sin(5*П*x)     ");
+        puts("Y(x) = ----------------------  - x");
+        puts("                 x                ");
+        puts("         _                        ");
+        puts("        |  3*x + (1 + x^2)^1/2   , если x < 0       ");
+        puts("V(x) = <   2*cos(x)*e^-2x        , если 0 <= x <= 1 ");
+        puts("        |_ 2*sin(3*x)            , если x > 1       ");
+        puts("\n---------------- ВЫБОР ФУНКЦИИ ----------------");
+        puts("1. Функция Y(x)");
+        puts("2. Функция V(x)");
+        puts("0. Завершение работы");
+        printf("Ваш выбор: ");
+        if (scanf("%d", &func_choice) != 1)
+        {
+            printf("\nОшибка: необходимо ввести число!");
+            break;
+        }
+        if (func_choice == 0) break;
+        if (func_choice != 1 && func_choice != 2)
+        {
+            puts("\nОшибка: неверный выбор функции! Попробуйте снова.");
+            continue;
+        }
+        current_func = (func_choice == 1) ? Y : V;
+        func_name = (func_choice == 1) ? 'Y' : 'V';
+        puts("\n------------- ВЫБОР ДЕЙСТВИЯ -------------");
+        printf("1. Найти значение функции %c(x) в точке x\n", func_name);
+        printf("2. Табулировать функцию %c(x)\n", func_name);
+        printf("3. Построить график функции %c(x)\n", func_name);
+        puts("4. Специальные режимы расчета");
+        puts("0. Вернуться к выбору функции");
+        printf("Ваш выбор: ");
+        if (scanf("%d", &action_choice) != 1)
+        {
+            printf("\nОшибка: необходимо ввести число!");
+            break;
+        }
+        if (action_choice == 0) continue;
+        switch (action_choice)
+        {
+            case 1:
+            {
+                printf("\nВведите значение аргумента x: ");
+                if (scanf("%lf", &x) != 1)
+                {
+                    printf("\nОшибка: необходимо ввести число!");
+                    break;
+                }
+                double y = current_func(x);
+                if (isnan(y) || isinf(y))
+                    printf("\nОшибка: значение x = %.4lf вне ОДЗ!\n", x);
+                else
+                    printf("\nРезультат: %c(%.4lf) = %.6lf\n", func_name, x, y);
+                break;
+            }
+
+            case 2:
+            {
+                printf("\nВведите границы (например: [ 1 , 5))");
+                if (scanf(" %c %lf , %lf %c", &left_g, &xn, &xk, &right_g) != 4)
+                {
+                    puts("\nОшибка: неверный формат ввода границ! Используйте вид (xn, xk).");
+                    break;
+                }
+                interval_type = intervals_type(left_g, right_g);
+                if (interval_type == -1)
+                {
+                    puts("\nОшибка: недопустимые скобки! Разрешены только '( )', '[ ]'.");
+                    break;
+                }
+                if (interval_type == 1)
+                    printf("\nОтрезок [%.2lf, %.2lf]", xn, xk);
+                else if (interval_type == 2)
+                    printf("\nИнтервал (%.2lf, %.2lf)", xn, xk);
+                else if (interval_type == 3)
+                    printf("\nПолуинтервал [%.2lf, %.2lf)", xn, xk);
+                else if (interval_type == 4)
+                    printf("\nПолуинтервал (%.2lf, %.2lf]", xn, xk);
+                printf("\nВведите шаг табуляции (h): ");
+                if (scanf("%lf", &h) != 1)
+                {
+                    printf("\nОшибка: необходимо ввести число!");
+                    break;
+                }
+                if (h <= 0)
+                {
+                    puts("\nОшибка: шаг должен быть больше 0!");
+                    break;
+                }
+                if (xn >= xk)
+                {
+                    puts("\nОшибка: начало должно быть меньше конца!");
+                    break;
+                }
+                int count = tabulate_interval(current_func, xn, xk, h, interval_type, results, MAX_POINTS);
+                printf("\n        x        |       %c(x)\n", func_name);
+                puts("--------------------------------------");
+                for (int i = 0; i < count; i++)
+                {
+                    if (isnan(results[i].y))
+                        printf(" %15.4lf |     вне ОДЗ\n", results[i].x);
+                    else
+                        printf(" %15.4lf | %15.6lf\n", results[i].x, results[i].y);
+                }
+                break;
+            }
+            case 3:
+            {
+                printf("\nВведите границы графика (x0 x1): ");
+                if (scanf("%lf %lf", &xn, &xk) != 2)
+                {
+                    printf("\nОшибка: необходимо ввести 2 числа!");
+                    break;
+                }
+                if (xn >= xk)
+                {
+                    puts("\nОшибка: левая граница должна быть меньше правой!");
+                    break;
+                }
+                char screen[SCREENW][SCREENH];
+                int has_valid = 0;
+                prepare_plot_screen(xn, xk, current_func, screen, &has_valid);
+                if (!has_valid)
+                {
+                    puts("\nОшибка: невозможно построить график, на интервале нет точек в ОДЗ.");
+                }
+                else
+                {
+                    printf("\nГрафик функции %c(x) на [%.2lf; %.2lf]:\n\n", func_name, xn, xk);
+                    for (int j = 0; j < SCREENH; ++j)
+                    {
+                        for (int i = 0; i < SCREENW; ++i)
+                        {
+                            putchar(screen[i][j]);
+                        }
+                        putchar('\n');
+                    }
+                }
+                break;
+            }
+            case 4:
+            {
+                puts("\n---------------- РЕЖИМ РАСЧЁТА ----------------");
+                puts("1. Для заданного пользователем набора значений x");
+                puts("2. От xmin с шагом dx для фиксированного количества (n = 10)");
+                puts("3. Для N случайных значений в интервале (xmin, xmax)");
+                printf("Ваш выбор: ");
+                if (scanf("%d", &sub_choice) != 1)
+                {
+                    printf("\nОшибка: необходимо ввести число!");
+                    break;
+                }
+                if (sub_choice == 1)
+                {
+                    printf("\nСколько значений x вы хотите ввести (до %d)? ", MAX_POINTS);
+                    if (scanf("%d", &n) != 1 || n <= 0 || n > MAX_POINTS)
+                    {
+                        puts("Ошибка: некорректное количество!");
+                        break;
+                    }
+                    puts("Введите значения");
+                    for (int i = 0; i < n; i++)
+                    {
+                        printf("x[%d] = ", i + 1);
+                        if (scanf("%lf", &x) != 1)
+                        {
+                            printf("\nОшибка: необходимо ввести число!");
+                            break;
+                        }
+                        results[i].x = x;
+                        results[i].y = current_func(x);
+                    }
+                    puts("\nРезультаты: ");
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (isnan(results[i].y))
+                            printf("x = %10.4lf   ->     вне ОДЗ\n", results[i].x);
+                        else
+                            printf("x = %10.4lf   ->     %c(x) = %12.6lf\n", results[i].x, func_name, results[i].y);
+                    }
+                }
+                else if (sub_choice == 2)
+                {
+                    printf("\nВведите xmin и шаг dx: ");
+                    if (scanf("%lf %lf", &xn, &h) != 2)
+                    {
+                        printf("\nОшибка: необходимо ввести 2 числа!");
+                        break;
+                    }
+                    int count = tabulate_fixed_n(current_func, xn, h, 10, results, MAX_POINTS);
+                    puts("\nРезультаты (10 точек): ");
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (isnan(results[i].y))
+                        printf("x = %10.4lf    ->     вне ОДЗ\n", results[i].x);
+                        else
+                        printf("x = %10.4lf    ->     %c(x) = %12.6lf\n", results[i].x, func_name, results[i].y);
+                    }
+                }
+                else if (sub_choice == 3)
+                {
+                    printf("\nВведите границы интервала (xmin xmax) и количество точек N: ");
+                    if (scanf("%lf %lf %d", &xn, &xk, &n) != 3)
+                    {
+                        printf("\nОшибка: необходимо ввести 3 числа!");
+                        break;
+                    }
+                    if (xn >= xk || n <= 0 || n > MAX_POINTS)
+                    {
+                        puts("\nОшибка: неверный ввод параметров!");
+                        break;
+                    }
+                    int count = tabulate_random(current_func, xn, xk, n, results, MAX_POINTS);
+                    puts("\nРезультаты (случайные точки): ");
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (isnan(results[i].y))
+                        printf("x = %10.4lf    ->     вне ОДЗ\n", results[i].x);
+                        else
+                        printf("x = %10.4lf    ->     %c(x) = %12.6lf\n", results[i].x, func_name, results[i].y);
+                    }
+                }
+                else
+                {
+                    puts("Неверный режим!");
+                }
+                break;
+            }
+            default:
+            puts("Ошибка: неизвестная команда меню!");
+            break;
+        }
+    }
+    puts("\nПрограмма завершена.");
+    return 0;
+}
+
+double Y(double x)
+{
+    if (fabs(x) < 1e-12)
+    {
+        return NAN;
+    }
+    return (4.0 * cos(M_PI * x) * sin(5.0 * M_PI * x)) / x - x;
+}
+
+double V(double x)
+{
+    if (x < 0.0)
+    {
+        if (fabs(x) > 1e150) return NAN;
+        return 3.0 * x + sqrt(1.0 + x * x);
+    }
+    else if (x >= 0.0 && x <= 1.0)
+    {
+        return 2.0 * cos(x) * exp(-2.0 * x);
+    }
+    else // x > 1.0
+    {
+        return 2.0 * sin(3.0 * x);
+    }
+}
+
+int intervals_type(char left_g, char right_g)
+{   
+    // 1 - [xn, xk], 2 - (xn, xk), 3 - [xn, xk), 4 - (xn, xk], -1 - ошибка
+    if (left_g == '[' && right_g == ']') return 1;
+    if (left_g == '(' && right_g == ')') return 2;
+    if (left_g == '[' && right_g == ')') return 3;
+    if (left_g == '(' && right_g == ']') return 4;
+    return -1;
+} 
+
+int tabulate_interval(TFun f, double xn, double xk, double h, int type, Point arr[], int max_size)
+{
+    int count = 0;
+    double eps = h / 10000.0;
+    double start = (type == 2 || type == 4) ? (xn + h) : xn;
+    double end = (type == 1 || type == 4) ? (xk + eps) : (xk - eps);
+    for (double x = start; x <= end && count < max_size; x += h)
+    {
+        arr[count].x = x;
+        arr[count].y = f(x);
+        count++;
+    }
+    return count;
+}
+
+int tabulate_fixed_n(TFun f, double xmin, double dx, int n, Point arr[], int max_size)
+{
+    int count = 0;
+    for (int i = 0; i < n && count < max_size; i++)
+    {
+        double x = xmin + i * dx;
+        arr[count].x = x;
+        arr[count].y = f(x);
+        count++;
+    }
+    return count;
+}
+
+int tabulate_random(TFun f, double xmin, double xmax, int n, Point arr[], int max_size)
+{
+    int count = 0;
+    for (int i = 0; i < n && count < max_size; i++)
+    {
+        double r = (double)rand() / RAND_MAX;
+        if (r == 0.0) r = 1e-6;
+        if (r == 1.0) r = 1.0 - 1e-6;
+        double x = xmin + r * (xmax - xmin);
+        arr[count].x = x;
+        arr[count].y = f(x);
+        count++;
+    }
+    return count;
+}
+
+void prepare_plot_screen(double x0, double x1, TFun f, char screen[SCREENW][SCREENH], int *has_valid) 
+{
+    double y[SCREENW];
+    double ymin = 1e300, ymax = -1e300;
+    double hx = (x1 - x0) / (SCREENW - 1);
+    *has_valid = 0;
+    for (int i = 0; i < SCREENW; ++i)
+    {
+        double x = x0 + i * hx;
+        y[i] = f(x);
+        if (!isnan(y[i]) && !isinf(y[i]))
+        {
+            if (y[i] < ymin) ymin = y[i];
+            if (y[i] > ymax) ymax = y[i];
+            *has_valid = 1;
+        }
+    }
+    if (!(*has_valid)) return;
+    if (fabs(ymax - ymin) < 1e-9)
+    {
+        ymax += 1.0;
+        ymin -= 1.0;
+    }
+    double hy = (ymax - ymin) / (SCREENH - 1);
+    int yz = (int)floor(ymax / hy + 0.5);
+    int xz = (int)floor((0.0 - x0) / hx + 0.5);
+    for (int j = 0; j < SCREENH; ++j)
+    {
+        for (int i = 0; i < SCREENW; ++i)
+        {
+            if (j == yz && i == xz) screen[i][j] = '+';
+            else if (j == yz) screen[i][j] = '-';
+            else if (i == xz) screen[i][j] = '|';
+            else screen[i][j] = ' ';
+        }
+    }
+    for (int i = 0; i < SCREENW; ++i)
+    {
+        if (!isnan(y[i]) && !isinf(y[i]))
+        {
+            int j = (int)floor((ymax - y[i]) / hy + 0.5);
+            if (j >= 0 && j < SCREENH)
+            {
+                screen[i][j] = '*';
+            }
+        }
+    }
+}
+
